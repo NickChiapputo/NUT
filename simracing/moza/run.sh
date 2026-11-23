@@ -7,7 +7,7 @@ cd -
 
 echo "PID is $RUNNER_PID"
 
-WINDOW_NAME="AMS2 RPM Overlay"
+WINDOW_NAME="AMS2 Overlay"
 
 while ! xwininfo -root -tree | grep "$WINDOW_NAME"; do
     :
