@@ -2,15 +2,17 @@ mod relative_gap_calculator;
 mod colors;
 mod lap;
 mod time_formatter;
+mod tower;
 
 use std::sync::{Arc, Mutex};
 
-use iced::widget::{Text, column, container, row, button, text};
-use iced::{application, time, window, Color, Element, Subscription, Theme, Length};
+use iced::widget::column;
+use iced::{application, time, window, Color, Element, Subscription, Theme};
 
-use shared_memory::{self, PCars2Data, PCars2SessionState};
-use colors::{PERSONAL_BEST_LAP_COLOR, FASTEST_LAP_COLOR, FOREGROUND_COLOR};
-use time_formatter::format_duration_from_f32;
+use shared_memory::{self, PCars2Data, PCars2SessionState, PitStatus, PitSchedule, RaceState};
+
+const WIDTH: f32 = 400.0;
+const HEIGHT: f32 = 1000.0;
 
 pub fn run(
     data: PCars2Data,
@@ -38,7 +40,7 @@ pub fn run(
     .subscription(Overlay::subscription)
     .style(Overlay::style)
     .window(window::Settings {
-        size: iced::Size::new(400.0, 1000.0),
+        size: iced::Size::new(WIDTH, HEIGHT),
         decorations: false,
         transparent: true,
         resizable: false,
@@ -53,6 +55,7 @@ pub type OverlayResult = iced::Result;
 pub struct Overlay {
     data: Arc<Mutex<PCars2Data>>,
     wheel: Arc<Mutex<moza::MozaWheel>>,
+    mode: TowerMode,
     rpm: f32,
     max_rpm: f32,
     participants: Vec<DisplayedParticipantInfo>,
@@ -62,6 +65,12 @@ pub struct Overlay {
     lap_data: Vec<lap::Lap>,
     plot: Option<iced_plot::PlotWidget>,
     selected_laps_for_telemetry: Vec<usize>,
+}
+
+enum TowerMode {
+    Race(tower::race::RaceTower),
+    TimeTrial(tower::time_trial::TimeTrialTower),
+    None,
 }
 
 #[derive(Clone)]
@@ -74,6 +83,9 @@ struct DisplayedParticipantInfo {
     speed: f32,
     last_lap_opt: Option<f32>,
     best_lap_opt: Option<f32>,
+    pit_status: PitStatus,
+    pit_schedule: PitSchedule,
+    race_state: RaceState,
     relative_time: f32,
     relative_laps: u32,
     gap_time: f32,
@@ -81,7 +93,7 @@ struct DisplayedParticipantInfo {
     best_lap_gap: f32,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default, Debug)]
 enum Message {
     #[default]
     SelfUpdates,
@@ -89,6 +101,9 @@ enum Message {
     Log,
     SelectLap(usize),
     Plot(iced_plot::PlotUiMessage),
+
+    Race(tower::race::RaceMessage),
+    TimeTrial(tower::time_trial::TimeTrialMessage)
 }
 
 impl Overlay {
@@ -99,6 +114,7 @@ impl Overlay {
         Self {
             data,
             wheel,
+            mode: TowerMode::None,
             rpm: 0.0,
             max_rpm: 1.0,
             participants: Vec::new(),
@@ -126,6 +142,23 @@ impl Overlay {
                     self.last_state = data.session_state();
                     self.lap_data.clear();
                     self.selected_laps_for_telemetry.clear();
+
+                    self.mode = match data.session_state() {
+                        shared_memory::PCars2SessionState::SessionInvalid => {
+                            TowerMode::None
+                        },
+                        shared_memory::PCars2SessionState::SessionPractice |
+                        shared_memory::PCars2SessionState::SessionQualify |
+                        shared_memory::PCars2SessionState::SessionFormationLap |
+                        shared_memory::PCars2SessionState::SessionRace => {
+                            TowerMode::Race(tower::race::RaceTower::new(WIDTH, HEIGHT,
+                                data.laps_in_event(), data.session_duration()))
+                        },
+                        shared_memory::PCars2SessionState::SessionTest |
+                        shared_memory::PCars2SessionState::SessionTimeAttack => {
+                            TowerMode::TimeTrial(tower::time_trial::TimeTrialTower::new(Arc::clone(&self.data)))
+                        },
+                    };
                 }
 
                 self.rpm = data.rpm();
@@ -215,6 +248,9 @@ impl Overlay {
                                 speed: data.get_speed(index),
                                 last_lap_opt: data.get_last_lap(index),
                                 best_lap_opt: data.get_best_lap(index),
+                                pit_status: data.pit_modes(index),
+                                pit_schedule: data.pit_schedules(index),
+                                race_state: data.race_states(index),
                                 relative_time: 0.0, // and below to be calculated next
                                 relative_laps: 0,
                                 gap_time: 0.0,
@@ -234,11 +270,12 @@ impl Overlay {
 
                 for i in 1..self.participants.len() {
                     self.participants[i].relative_time = match relative_gap_seconds(
-                        &self.participants[i - 1],
-                        &self.participants[i],
+                        &self.participants,
+                        i - 1,
+                        i,
                         data.track_length()
                     ) {
-                        Some(rel) => rel,
+                        Some(val) => val,
                         None => 0.0
                     };
                     self.participants[i].relative_laps = if self.participants[i - 1].lap > self.participants[i].lap {
@@ -248,8 +285,9 @@ impl Overlay {
                     };
 
                     self.participants[i].gap_time = match relative_gap_seconds(
-                        &self.participants[0],
-                        &self.participants[i],
+                        &self.participants,
+                        0,
+                        i,
                         data.track_length()
                     ) {
                         Some(rel) => rel,
@@ -302,7 +340,26 @@ impl Overlay {
             Message::Log => {
 
                 iced::Task::none()
-            }
+            },
+            Message::TimeTrial(message) => {
+                if let TowerMode::TimeTrial(tower) = &mut self.mode {
+                    let _ = tower.update(message);
+                }
+
+                iced::Task::none()
+            },
+            Message::Race(message) => {
+                if let TowerMode::Race(tower) = &mut self.mode {
+                    match message {
+                        tower::race::RaceMessage::UpdateRoster(now) => {
+                            tower.update_roster(&self.participants, now);
+                        },
+                        _ => tower.update(message)
+                    }
+                }
+
+                iced::Task::none()
+            },
             _ => {
                 iced::Task::none()
             }
@@ -310,210 +367,17 @@ impl Overlay {
     }
 
     fn view(&self) -> Element<'_, Message> {
-        let data = self.data.lock().expect("telemetry mutex poisoned");
-
-        match data.session_state() {
-            shared_memory::PCars2SessionState::SessionInvalid => {
-                self.build_empty_view(data)
-            },
-            shared_memory::PCars2SessionState::SessionPractice |
-            shared_memory::PCars2SessionState::SessionQualify => {
-                self.build_qualify_view(data)
-            },
-            shared_memory::PCars2SessionState::SessionFormationLap |
-            shared_memory::PCars2SessionState::SessionRace => {
-                self.build_race_view(data)
-            },
-            shared_memory::PCars2SessionState::SessionTest |
-            shared_memory::PCars2SessionState::SessionTimeAttack => {
-                self.build_time_attack_view(data)
-            },
-        }
-    }
-
-    fn build_empty_view(&self, _data:std::sync::MutexGuard<'_, PCars2Data>) -> Element<'_, Message> {
-        container(column![]).into()
-    }
-
-    fn build_qualify_view(&self, data:std::sync::MutexGuard<'_, PCars2Data>) -> Element<'_, Message> {
-        let lap_rows = self.participants
-            .iter()
-            .enumerate()
-            .map(|(position, info)| {
-                let (color, best_lap_color, last_lap_color) = colors::get_text_colors(
-                    data.get_viewed_participant_index() == info.index,
-                    info.best_lap_opt,
-                    info.last_lap_opt,
-                    self.fastest_session_lap
-                );
-
-                row![
-                    generate_text_block(position+1, 1, color, 12),
-                    generate_text_block(info.name.clone(), 6, color, 12),
-                    generate_text_block(generate_gap_string(0, info.best_lap_gap), 2, color, 12),
-                    generate_text_block(format_duration_from_f32(info.last_lap_opt, 3), 2, last_lap_color, 12),
-                    generate_text_block(format_duration_from_f32(info.best_lap_opt, 3), 2, best_lap_color, 12),
-                ].spacing(4).into()
-            });
-
-        container(
-            column![
-                text(format_duration_from_f32(Some(self.event_time_remaining), 0)).size(16),
-                column![
-                    row![
-                        generate_text_block("P",    1, FOREGROUND_COLOR, 16),
-                        generate_text_block("Name", 7, FOREGROUND_COLOR, 16),
-                        generate_text_block("Gap",  2, FOREGROUND_COLOR, 16),
-                        generate_text_block("Last", 2, FOREGROUND_COLOR, 16),
-                        generate_text_block("Best", 2, FOREGROUND_COLOR, 16),
-                    ].spacing(4)
-                ],
-                column(lap_rows).spacing(4)
-            ]
-            .spacing(8),
-        )
-        .padding(12)
-        .style(|_theme: &Theme| {
-            container::Style {
-                background: Some(Color::from_rgba(0.02, 0.02, 0.02, 0.72).into()),
-                text_color: Some(FOREGROUND_COLOR),
-                ..Default::default()
-            }
-        })
-        .into()
-    }
-
-    fn build_time_attack_view(&self, data:std::sync::MutexGuard<'_, PCars2Data>) -> Element<'_, Message> {
-        let lap_rows = self.lap_data
-            .iter()
-            .enumerate()
-            .map(|(idx, info)| {
-                let lap_time_color = colors::get_time_attack_time_color(info.valid, info.world_best_lap,
-                    info.personal_best_lap, info.session_best_lap);
-                let sector1_color = colors::get_time_attack_time_color(info.valid, info.world_best_sector1,
-                    info.personal_best_sector1, info.session_best_sector1);
-                let sector2_color = colors::get_time_attack_time_color(info.valid, info.world_best_sector2,
-                    info.personal_best_sector2, info.session_best_sector2);
-                let sector3_color = colors::get_time_attack_time_color(info.valid, info.world_best_sector3,
-                    info.personal_best_sector3, info.session_best_sector3);
-                button(
-                    row![
-                        generate_text_block(info.lap_number, 1, FOREGROUND_COLOR, 12),
-                        generate_text_block(format_duration_from_f32(Some(info.time), 3), 2, lap_time_color, 12),
-                        generate_text_block(format_duration_from_f32(Some(info.sector1_time), 3), 2, sector1_color, 12),
-                        generate_text_block(format_duration_from_f32(Some(info.sector2_time), 3), 2, sector2_color, 12),
-                        generate_text_block(format_duration_from_f32(Some(info.sector3_time), 3), 2, sector3_color, 12),
-                    ]
-                    .spacing(4)
-                )
-                .style(|_theme, _status| {
-                    button::Style::default().with_background(Color::TRANSPARENT)
-                })
-                .on_press(Message::SelectLap(idx))
-                .into()
-            });
-
-        let telemetry_plot_row = match &self.plot {
-            Some(plot) => plot.view().map(Message::Plot),
-            None => text("Telemetry failed!").into()
+        let tower = match &self.mode {
+            TowerMode::Race(tower) => tower.view(
+                    &self.participants,
+                    self.fastest_session_lap,
+                    self.event_time_remaining,
+                ).map(Message::Race),
+            TowerMode::TimeTrial(tower) => tower.view().map(Message::TimeTrial),
+            TowerMode::None => column![].into()
         };
 
-        container(
-            column![
-                column![
-                    row![
-                        generate_text_block("L",    1, FOREGROUND_COLOR, 16),
-                        generate_text_block("Time", 2, FOREGROUND_COLOR, 16),
-                        generate_text_block("S1",   2, FOREGROUND_COLOR, 16),
-                        generate_text_block("S2",   2, FOREGROUND_COLOR, 16),
-                        generate_text_block("S3",   2, FOREGROUND_COLOR, 16),
-                    ].spacing(4)
-                ],
-                column![
-                    row![
-                        generate_text_block("World", 1, FOREGROUND_COLOR, 12),
-                        generate_text_block(format_duration_from_f32(Some(data.world_best_lap_time()), 3), 2, FASTEST_LAP_COLOR, 12),
-                        generate_text_block(format_duration_from_f32(Some(data.world_best_sector1_time()), 3), 2, FASTEST_LAP_COLOR, 12),
-                        generate_text_block(format_duration_from_f32(Some(data.world_best_sector2_time()), 3), 2, FASTEST_LAP_COLOR, 12),
-                        generate_text_block(format_duration_from_f32(Some(data.world_best_sector3_time()), 3), 2, FASTEST_LAP_COLOR, 12),
-                    ]
-                ],
-                column![
-                    row![
-                        generate_text_block("Personal", 1, FOREGROUND_COLOR, 12),
-                        generate_text_block(format_duration_from_f32(Some(data.personal_best_lap_time()), 3), 2, PERSONAL_BEST_LAP_COLOR, 12),
-                        generate_text_block(format_duration_from_f32(Some(data.personal_best_sector1_time()), 3), 2, PERSONAL_BEST_LAP_COLOR, 12),
-                        generate_text_block(format_duration_from_f32(Some(data.personal_best_sector2_time()), 3), 2, PERSONAL_BEST_LAP_COLOR, 12),
-                        generate_text_block(format_duration_from_f32(Some(data.personal_best_sector3_time()), 3), 2, PERSONAL_BEST_LAP_COLOR, 12),
-                    ]
-                ],
-                column(lap_rows).spacing(4),
-                column![
-                    text("Telemetry"),
-                    telemetry_plot_row,
-                ]
-            ]
-            .spacing(8),
-        )
-        .padding(12)
-        .style(|_theme: &Theme| {
-            container::Style {
-                background: Some(Color::from_rgba(0.02, 0.02, 0.02, 0.72).into()),
-                text_color: Some(Color::WHITE),
-                ..Default::default()
-            }
-        })
-        .into()
-    }
-
-    fn build_race_view(&self, data:std::sync::MutexGuard<'_, PCars2Data>) -> Element<'_, Message> {
-        let lap_rows = self.participants
-            .iter()
-            .enumerate()
-            .map(|(position, info)| {
-                let (color, best_lap_color, last_lap_color) = colors::get_text_colors(
-                    data.get_viewed_participant_index() == info.index,
-                    info.best_lap_opt,
-                    info.last_lap_opt,
-                    self.fastest_session_lap
-                );
-
-                row![
-                    generate_text_block(position+1, 1, color, 12),
-                    generate_text_block(info.name.clone(), 6, color, 12),
-                    generate_text_block(generate_gap_string(info.relative_laps, info.relative_time), 2, color, 12),
-                    generate_text_block(generate_gap_string(info.gap_laps, info.gap_time), 2, color, 12),
-                    generate_text_block(format_duration_from_f32(info.last_lap_opt, 3), 2, last_lap_color, 12),
-                    generate_text_block(format_duration_from_f32(info.best_lap_opt, 3), 2, best_lap_color, 12),
-                ].spacing(4).into()
-            });
-
-        container(
-            column![
-                text(format_duration_from_f32(Some(self.event_time_remaining), 0)).size(16),
-                column![
-                    row![
-                        generate_text_block("P",        1, FOREGROUND_COLOR, 16),
-                        generate_text_block("Name",     7, FOREGROUND_COLOR, 16),
-                        generate_text_block("Interval", 2, FOREGROUND_COLOR, 16),
-                        generate_text_block("Gap",      2, FOREGROUND_COLOR, 16),
-                        generate_text_block("Last",     2, FOREGROUND_COLOR, 16),
-                        generate_text_block("Best",     2, FOREGROUND_COLOR, 16),
-                    ].spacing(4)
-                ],
-                column(lap_rows).spacing(4)
-            ]
-            .spacing(8),
-        )
-        .padding(12)
-        .style(|_theme: &Theme| {
-            container::Style {
-                background: Some(Color::from_rgba(0.02, 0.02, 0.02, 0.72).into()),
-                text_color: Some(Color::WHITE),
-                ..Default::default()
-            }
-        })
-        .into()
+        column![tower].into()
     }
 
     fn subscription(&self) -> Subscription<Message> {
@@ -521,6 +385,12 @@ impl Overlay {
             time::every(std::time::Duration::from_millis(1000)).map(|_| Message::OtherDriverUpdates),
             time::every(std::time::Duration::from_millis(50)).map(|_| Message::SelfUpdates),
             time::every(std::time::Duration::from_millis(2000)).map(|_| Message::Log),
+
+            match &self.mode {
+                TowerMode::Race(tower) => tower.subscription().map(Message::Race),
+                TowerMode::TimeTrial(tower) => tower.subscription().map(Message::TimeTrial),
+                _ => Subscription::none()
+            }
         ])
     }
 
@@ -543,41 +413,19 @@ fn check_best_lap(best_lap: &mut f32, participant: &DisplayedParticipantInfo) {
     }
 }
 
-fn generate_gap_string(
-    lap_difference: u32,
-    time_difference: f32
-) -> String {
-    if lap_difference > 0 {
-        String::from(format!("{} lap{}", lap_difference, if lap_difference > 1 {"s"} else {""}))
-    } else {
-        format_duration_from_f32(if time_difference == 0.0 { None } else { Some(time_difference) }, 3)
-    }
-}
-
-fn generate_text_block<'a>(
-    position:impl text::IntoFragment<'a>,
-    width:u16,
-    color:Color,
-    text_size:u32
-) -> Text<'a> {
-    text(position)
-        .width(Length::FillPortion(width))
-        .color(color)
-        .size(text_size)
-}
-
 fn relative_gap_seconds(
-    participant_a: &DisplayedParticipantInfo,
-    participant_b: &DisplayedParticipantInfo,
+    participants: &[DisplayedParticipantInfo],
+    index_a: usize,
+    index_b: usize,
     track_length: f32
 ) -> Option<f32> {
     relative_gap_calculator::calculate(
-        participant_a.lap,
-        participant_a.lap_distance,
-        participant_a.speed,
-        participant_b.lap,
-        participant_b.lap_distance,
-        participant_b.speed,
+        participants[index_a].lap,
+        participants[index_a].lap_distance,
+        participants[index_a].speed,
+        participants[index_b].lap,
+        participants[index_b].lap_distance,
+        participants[index_b].speed,
         track_length
     )
 }

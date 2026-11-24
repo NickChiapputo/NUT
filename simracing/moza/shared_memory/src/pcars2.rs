@@ -51,6 +51,31 @@ impl From<u32> for GameState {
     }
 }
 
+#[derive(Clone, PartialEq)]
+pub enum RaceState {
+    Invalid = 0,
+    NotStarted = 1,
+    Racing = 2,
+    Finished = 3,
+    Disqualified = 4,
+    Retired = 5,
+    DNF = 6,
+}
+
+impl From<u32> for RaceState {
+    fn from(value: u32) -> Self {
+        match value {
+            1 => Self::NotStarted,
+            2 => Self::Racing,
+            3 => Self::Finished,
+            4 => Self::Disqualified,
+            5 => Self::Retired,
+            6 => Self::DNF,
+            _ => Self::Invalid,
+        }
+    }
+}
+
 #[derive(Copy, Clone)]
 pub enum SessionState {
     SessionInvalid = 0,
@@ -101,6 +126,56 @@ impl std::fmt::Display for SessionState {
         ) {
             Ok(()) => Ok(()),
             Err(_) => Err(std::fmt::Error)
+        }
+    }
+}
+
+#[derive(Clone, PartialEq)]
+pub enum PitStatus {
+    NotInPits = 0,
+    InPitLane = 1,
+    Stopped = 2,
+    LeavingPits = 3,
+    InGarage = 4,
+    LeavingGarage = 5,
+}
+
+impl From<u32> for PitStatus {
+    fn from(value: u32) -> Self {
+        match value {
+            1 => PitStatus::InPitLane,
+            2 => PitStatus::Stopped,
+            3 => PitStatus::LeavingPits,
+            4 => PitStatus::InGarage,
+            5 => PitStatus::LeavingGarage,
+            _ => PitStatus::NotInPits,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum PitSchedule {
+    None = 0,
+    PlayerRequested = 1,
+    EngineerRequested = 2,
+    DamageRequested = 3,
+    Mandatory = 4,
+    DriveThrough = 5,
+    StopGo = 6,
+    PitSpotOccupied = 7,
+}
+
+impl From<u32> for PitSchedule {
+    fn from(value: u32) -> Self {
+        match value {
+            1 => PitSchedule::PlayerRequested,
+            2 => PitSchedule::EngineerRequested,
+            3 => PitSchedule::DamageRequested,
+            4 => PitSchedule::Mandatory,
+            5 => PitSchedule::DriveThrough,
+            6 => PitSchedule::StopGo,
+            7 => PitSchedule::PitSpotOccupied,
+            _ => PitSchedule::None,
         }
     }
 }
@@ -174,7 +249,7 @@ pub struct ProjectCars2 {
     // Game states
     pub game_state: u32,
     pub session_state: u32,
-    pub race_state: u32,
+    pub race_state: u32, // 1 for existing, 2 for in race?
 
     // Participant info
     pub viewed_participant_index: i32,

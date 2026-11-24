@@ -3,6 +3,6 @@ members = [
     "runner",
     "moza",
     "shared_memory",
-    "overlay"
+    "overlay",
 ]
 resolver = "3"

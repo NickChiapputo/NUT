@@ -2,48 +2,50 @@ pub fn format_duration_from_f32(
     seconds: Option<f32>,
     ms_digits: usize
 ) -> String {
-    if seconds.is_none() {
-        return format!("---")
+    let Some(seconds) = seconds else {
+        return String::from("---")
+    };
+
+    let is_negative = seconds < 0.0;
+    let d = std::time::Duration::from_secs_f32(seconds.abs());
+
+    let total_seconds = d.as_secs();
+    let hours = total_seconds / 3600;
+    let minutes = (total_seconds % 3600) / 60;
+    let seconds = total_seconds % 60;
+
+    let mut result = String::new();
+
+    if is_negative {
+        result.push('-');
+    };
+
+    if hours > 0 {
+        result.push_str(&format!("{hours}:{minutes:02}:{seconds:02}"));
+    } else if minutes > 0 {
+        result.push_str(&format!("{minutes}:{seconds:02}"));
     } else {
-        let is_negative = seconds.unwrap() < 0.0;
+        result.push_str(&seconds.to_string());
+    };
 
-        let mut d = std::time::Duration::from_secs_f32(f32::abs(seconds.unwrap()));
-        let hours = d.as_secs() / 3600;
+    if ms_digits > 0 {
+        let fractional = format!("{:09}", d.subsec_nanos());
+        result.push('.');
+        result.push_str(&fractional[..ms_digits.min(9)]);
+        result.push_str(&"0".repeat(ms_digits.saturating_sub(9)));
+    }
 
-        d = d - std::time::Duration::from_secs_f32((hours * 3600) as f32);
-        let minutes = d.as_secs() / 60;
-        let seconds = d.as_secs() % 60;
-        let milliseconds = d.subsec_millis();
+    return result;
+}
 
-        let sign_string = if is_negative { format!("-") } else { format!("") };
-
-        let hours_string: String = if hours > 0 {
-            String::from(format!("{sign_string}{hours}:"))
-        } else {
-            String::from(format!("{sign_string}"))
-        };
-
-        let minutes_string: String = if minutes > 0 || hours > 0 {
-            if hours > 0 {
-                String::from(format!("{hours_string}{minutes:02}:"))
-            } else {
-                String::from(format!("{hours_string}{minutes}:"))
-            }
-        } else {
-            String::from(format!(""))
-        };
-
-        let seconds_string: String = if minutes > 0 {
-            String::from(format!("{minutes_string}{seconds:02}"))
-        } else {
-            String::from(format!("{seconds}"))
-        };
-
-        let ms_string: String = if ms_digits > 0 {
-            String::from(format!("{seconds_string}.{milliseconds:0width$}", width=ms_digits))
-        } else {
-            seconds_string
-        };
-        return ms_string;
+pub fn generate_gap_string(
+    lap_difference: u32,
+    time_difference: f32,
+    decimals: usize,
+) -> String {
+    if lap_difference > 0 {
+        String::from(format!("{} lap{}", lap_difference, if lap_difference > 1 {"s"} else {""}))
+    } else {
+        format_duration_from_f32(if time_difference == 0.0 { None } else { Some(time_difference) }, decimals)
     }
 }

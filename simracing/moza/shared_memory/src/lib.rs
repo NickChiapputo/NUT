@@ -9,6 +9,9 @@ mod c_interface;
 
 pub use pcars2::SessionState as PCars2SessionState;
 pub use pcars2::ParticipantInfo;
+pub use pcars2::PitStatus;
+pub use pcars2::RaceState;
+pub use pcars2::PitSchedule;
 
 #[derive(Clone, Copy)]
 enum SharedMemoryFile {
@@ -87,6 +90,10 @@ impl PCars2Data {
     // Game states
     pub fn game_state(&self) -> pcars2::GameState {
         self.data.access().game_state.into()
+    }
+
+    pub fn race_state(&self) -> pcars2::RaceState {
+        self.data.access().race_state.into()
     }
 
     pub fn is_in_game(&self) -> bool {
@@ -195,6 +202,10 @@ impl PCars2Data {
     }
 
     // Event information
+    pub fn laps_in_event(&self) -> u32 {
+        self.data.access().laps_in_event
+    }
+
     pub fn track_location(&self) -> String {
         c_string_to_string(&self.data.access().track_location)
     }
@@ -310,10 +321,25 @@ impl PCars2Data {
     }
 
     // Pit info
+    pub fn pit_mode(&self) -> PitStatus {
+        self.data.access().pit_mode.into()
+    }
+
+    pub fn pit_schedule(&self) -> PitSchedule {
+        self.data.access().pit_schedule.into()
+    }
 
     // Car state
     pub fn is_pit_limited(&self) -> bool {
         self.data.access().car_flags & (1 << 3) != 0
+    }
+
+    pub fn abs_active(&self) -> bool {
+        self.data.access().car_flags & (1 << 4) != 0
+    }
+
+    pub fn tcs_active(&self) -> bool {
+        self.data.access().car_flags & (1 << 6) != 0
     }
 
     pub fn oil_temp_celsius(&self) -> f32 {
@@ -382,10 +408,6 @@ impl PCars2Data {
 
     pub fn odometer_km(&self) -> f32 {
         self.data.access().odometer_km
-    }
-
-    pub fn abs_active(&self) -> bool {
-        self.data.access().anti_lock_active != 0
     }
 
     pub fn last_opponent_collision_index(&self) -> i32 {
@@ -557,6 +579,18 @@ impl PCars2Data {
         self.data.access().speeds[index]
     }
 
+    pub fn race_states(&self, index: usize) -> RaceState {
+        self.data.access().race_states[index].into()
+    }
+
+    pub fn pit_modes(&self, index: usize) -> PitStatus {
+        self.data.access().pit_modes[index].into()
+    }
+
+    pub fn pit_schedules(&self, index: usize) -> PitSchedule {
+        self.data.access().pit_schedules[index].into()
+    }
+
     // Tires
     pub fn tire_temp_left(&self) -> Vec<f32> {
         self.data.access().tyre_temp_left.iter().map(|x|*x).collect()
@@ -573,6 +607,15 @@ impl PCars2Data {
     // Suspension
     pub fn ride_height(&self) -> Vec<f32> {
         self.data.access().ride_height.iter().map(|x|*x).collect()
+    }
+
+    // Session info
+    pub fn session_duration(&self) -> f32 {
+        self.data.access().session_duration
+    }
+
+    pub fn session_additional_laps(&self) -> i32 {
+        self.data.access().session_additional_laps
     }
 }
 

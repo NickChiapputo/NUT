@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-iced = { version = "0.14.0", features = ["tokio"] }
+iced = { version = "0.14.0", features = ["tokio", "canvas"] }
 iced_plot = "0.5.0"
 serde = { version = "1", features = ["derive"] }
 postcard = { version = "1", features = ["use-std"] }

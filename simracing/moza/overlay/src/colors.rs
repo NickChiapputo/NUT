@@ -7,6 +7,13 @@ pub const USER_COLOR: Color = Color {
     a: 1.0,
 };
 
+pub const BACKGROUND: Color = Color {
+    r: 0.08,
+    g: 0.09,
+    b: 0.12,
+    a: 1.0,
+};
+
 pub const INVALID_LAP_COLOR: Color = Color { // #bf616a
     r: 0.749,
     g: 0.380,
@@ -14,10 +21,10 @@ pub const INVALID_LAP_COLOR: Color = Color { // #bf616a
     a: 1.0,
 };
 
-pub const FASTEST_LAP_COLOR: Color = Color {  // #b48ead
-    r: 0.706,
-    g: 0.557,
-    b: 0.678,
+pub const FASTEST_LAP_COLOR: Color = Color {  // #7851A9
+    r: 0.471,
+    g: 0.318,
+    b: 0.663,
     a: 1.0,
 };
 
@@ -35,8 +42,18 @@ pub const SESSION_BEST_LAP_COLOR: Color = Color { // #8fbcbb
     a: 1.0,
 };
 
+pub const RETIRED_COLOR: Color = Color { // #8fbcbb
+    r: 0.502,
+    g: 0.502,
+    b: 0.502,
+    a: 1.0,
+};
+
 pub const FOREGROUND_COLOR: Color = Color::WHITE;
 
+pub fn with_alpha(color: Color, alpha: f32) -> Color {
+    iced::Color { a: alpha, ..color }
+}
 
 pub fn get_time_attack_time_color(valid: bool, world_best: bool, personal_best: bool, session_best: bool) -> Color {
     if !valid {
