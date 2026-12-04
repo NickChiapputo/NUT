@@ -208,7 +208,6 @@ impl TimeTrialTower {
     }
 
     pub fn subscription(&self) -> Subscription<TimeTrialMessage> {
-        println!("Adding time trial tower subscriptions");
         Subscription::batch([
             time::every(Duration::from_millis(50)).map(|_| TimeTrialMessage::Tick),
         ])
