@@ -7,7 +7,7 @@ mod tower;
 use std::sync::{Arc, Mutex};
 
 use iced::widget::column;
-use iced::{application, time, window, Color, Element, Subscription, Theme};
+use iced::{application, time, window, Color, Element, Subscription, Theme, Point, Size};
 
 use shared_memory::{self, PCars2Data, PCars2SessionState, PitStatus, PitSchedule, RaceState};
 
@@ -45,6 +45,7 @@ pub fn run(
         transparent: true,
         resizable: false,
         level: window::Level::AlwaysOnTop,
+        position: window::Position::SpecificWith(position_at_percent),
         ..Default::default()
     })
     .run()
@@ -429,3 +430,12 @@ fn relative_gap_seconds(
         track_length
     )
 }
+
+fn position_at_percent(window_size: Size, monitor_size: Size) -> Point {
+    Point::new(
+        // monitor_size.width * 0.25, // 25% from the monitor's left edge
+        monitor_size.width * 0.99 - window_size.width, // right corner is 95% from the monitor's left edge
+        monitor_size.height * 0.01, // 1% from its top edge
+    )
+}
+
