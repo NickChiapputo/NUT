@@ -1,8 +1,16 @@
 mod telemetry;
 
+use serde::{Deserialize, Serialize};
+
 use super::PCars2Data;
 
-#[derive(Clone, Default)]
+#[derive(Serialize, Deserialize)]
+struct LapFile {
+    format_version: u16,
+    lap: Vec<Lap>,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Lap {
     pub lap_number: u32,
     pub time: f32,
@@ -44,5 +52,16 @@ impl Lap {
         self.personal_best_sector1 = self.valid && self.sector1_time == data.personal_best_sector1_time();
         self.personal_best_sector2 = self.valid && self.sector2_time == data.personal_best_sector2_time();
         self.personal_best_sector3 = self.valid && self.sector3_time == data.personal_best_sector3_time();
+    }
+
+    pub fn save_json(laps: &[Lap], path: &str) -> Result<(), Box<dyn std::error::Error>> {
+        let file = LapFile {
+            format_version: 1,
+            lap: laps.to_vec(),
+        };
+
+        let json = serde_json::to_vec_pretty(&file)?;
+        std::fs::write(path, json)?;
+        Ok(())
     }
 }

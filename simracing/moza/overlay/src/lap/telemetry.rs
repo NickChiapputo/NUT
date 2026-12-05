@@ -1,17 +1,11 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize)]
-struct LapFile {
-    format_version: u16,
-    lap: LapTelemetry,
-}
-
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct LapTelemetry {
     pub points: Vec<TelemetryPoint>,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct TelemetryPoint {
     lap_distance: f32,
     time: f32,
@@ -96,27 +90,5 @@ impl LapTelemetry {
             .map(|p| [p.lap_distance as f64, p.speed as f64])
             .collect();
         iced_plot::Series::line_only(points, iced_plot::LineStyle::solid().with_pixel_width(4.0))
-    }
-
-    fn save(path: &str, lap: &LapTelemetry) -> Result<(), Box<dyn std::error::Error>> {
-        let file = LapFile {
-            format_version: 1,
-            lap: lap.clone(),
-        };
-
-        let bytes = postcard::to_stdvec(&file)?;
-        std::fs::write(path, bytes)?;
-        Ok(())
-    }
-
-    fn load(path: &str) -> Result<LapTelemetry, Box<dyn std::error::Error>> {
-        let bytes = std::fs::read(path)?;
-        let file: LapFile = postcard::from_bytes(&bytes)?;
-
-        if file.format_version != 1 {
-            return Err(format!("Unsupported lap format version: {}", file.format_version).into());
-        }
-
-        Ok(file.lap)
     }
 }
