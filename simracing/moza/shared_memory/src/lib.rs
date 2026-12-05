@@ -167,8 +167,22 @@ impl PCars2Data {
         (&active_participant).into()
     }
 
+    pub fn get_active_participant_index(&self) -> usize {
+        for i in 0..self.data.access().participant_info.len() {
+            if self.data.access().participant_info[i].is_active != 0 {
+                return i;
+            }
+        }
+
+        0
+    }
+
     pub fn get_viewed_participant_index(&self) -> usize {
         self.data.access().viewed_participant_index as usize
+    }
+
+    pub fn get_viewed_participant(&self) -> ParticipantInfo {
+        (&(self.data.access().participant_info[self.get_viewed_participant_index()].clone())).into()
     }
 
     pub fn current_sector(&self) -> u32 {
@@ -557,6 +571,18 @@ impl PCars2Data {
     }
 
     // Additional race data
+    pub fn sector1_times(&self, index: usize) -> f32 {
+        self.data.access().current_sector1_times[index]
+    }
+
+    pub fn sector2_times(&self, index: usize) -> f32 {
+        self.data.access().current_sector2_times[index]
+    }
+
+    pub fn sector3_times(&self, index: usize) -> f32 {
+        self.data.access().current_sector3_times[index]
+    }
+
     pub fn get_last_lap(&self, index: usize) -> Option<f32> {
         let time = self.data.access().last_lap_times[index];
         if time < 0.0_f32 {
