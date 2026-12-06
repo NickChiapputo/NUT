@@ -234,7 +234,7 @@ impl canvas::Program<RaceMessage> for RaceCanvas {
             draw_row(&mut frame, row, bounds.width, self.row_height, self.fastest_lap);
         }
 
-        vec![frame.into_geometry()]
+        return vec![frame.into_geometry()]
     }
 }
 
@@ -548,7 +548,7 @@ impl RaceRow {
     ) -> Self {
         Self {
             rank,
-            color: color_for_driver(&info.name),
+            color: color_for_driver(&info.name, info.is_active, info.pit_status == PitStatus::InGarage),
             y,
             from_y: y,
             target_y: y,
@@ -569,22 +569,17 @@ impl RaceRow {
     }
 }
 
-const DRIVER_COLORS: [Color; 8] = [
-    Color::from_rgb(0.20, 0.55, 0.95),
-    Color::from_rgb(0.95, 0.35, 0.30),
-    Color::from_rgb(0.25, 0.75, 0.50),
-    Color::from_rgb(0.90, 0.65, 0.20),
-    Color::from_rgb(0.65, 0.40, 0.90),
-    Color::from_rgb(0.20, 0.75, 0.78),
-    Color::from_rgb(0.90, 0.40, 0.68),
-    Color::from_rgb(0.70, 0.72, 0.30),
-];
+fn color_for_driver(id: &str, is_active: bool, in_garage: bool) -> Color {
+    if is_active {
+        return colors::USER_COLOR;
+    } else if in_garage {
+        return colors::RETIRED_COLOR;
+    }
 
-fn color_for_driver(id: &str) -> Color {
     // Small deterministic hash; same ID gets the same palette entry.
     let hash = id.bytes().fold(0usize, |hash, byte| {
         hash.wrapping_mul(31).wrapping_add(byte as usize)
     });
 
-    DRIVER_COLORS[hash % DRIVER_COLORS.len()]
+    colors::DRIVER_COLORS[hash % colors::DRIVER_COLORS.len()]
 }

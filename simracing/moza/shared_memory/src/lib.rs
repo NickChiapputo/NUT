@@ -617,6 +617,17 @@ impl PCars2Data {
         self.data.access().pit_schedules[index].into()
     }
 
+    // ???
+    pub fn tire_compounds(&self) -> Vec<String> {
+        self.data.access()
+            .tyre_compound
+            .chunks_exact(pcars2::TYRE_COMPOUND_NAME_LENGTH_MAX)
+            .map(|compound|
+                c_string_to_string(compound)
+            )
+            .collect()
+    }
+
     // Tires
     pub fn tire_temp_left(&self) -> Vec<f32> {
         self.data.access().tyre_temp_left.iter().map(|x|*x).collect()

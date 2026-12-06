@@ -2,7 +2,7 @@ const STRING_LENGTH_MAX: usize = 64;
 const STORED_PARTICIPANTS_MAX: usize = 64;
 const TYRE_MAX: usize = 4;
 const VEC_MAX: usize = 3;
-const TYRE_COMPOUND_NAME_LENGTH_MAX: usize = 40;
+pub const TYRE_COMPOUND_NAME_LENGTH_MAX: usize = 40;
 
 #[repr(C)]
 pub enum GameState {

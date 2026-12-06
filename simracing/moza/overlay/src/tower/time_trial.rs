@@ -6,19 +6,19 @@ use iced::{
     widget::{column, container, row, button, text},
     Color, Element, Length, Subscription, Theme,
 };
+
 use shared_memory::PitStatus;
-
-use crate::lap::Lap;
-
-use super::super::colors;
-use super::super::time_formatter::format_duration_from_f32;
+use crate::stint::Stint;
+use crate::colors;
+use crate::time_formatter::format_duration_from_f32;
 
 pub struct TimeTrialTower {
     data: Arc<Mutex<super::super::PCars2Data>>,
-    lap_data: Vec<Lap>,
+    stint_data: Stint,
     last_state: super::super::PCars2SessionState,
     last_pit_mode: PitStatus,
     fastest_session_lap: f32,
+    stint_initialized: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -33,10 +33,11 @@ impl TimeTrialTower {
     ) -> Self {
         TimeTrialTower {
             data,
-            lap_data: Vec::new(),
+            stint_data: Stint::default(),
             last_state: super::super::PCars2SessionState::SessionInvalid,
             last_pit_mode: PitStatus::InGarage,
             fastest_session_lap: -1.0,
+            stint_initialized: false,
         }
     }
 
@@ -45,99 +46,44 @@ impl TimeTrialTower {
             TimeTrialMessage::Tick => {
                 let data = self.data.lock().expect("telemetry mutex poisoned");
 
+                if !self.stint_initialized {
+                    self.stint_data.set_weather(&data);
+                    self.stint_initialized = true;
+                }
+
                 if self.last_state != data.session_state() {
                     self.fastest_session_lap = -1.0;
                     self.last_state = data.session_state();
-                    self.lap_data.clear();
+                    self.stint_data = Stint::default();
+                    self.stint_data.set_weather(&data);
                 }
 
                 if !data.session_is_valid() {
                     return iced::Task::none();
                 }
 
-
                 let current_pit_mode = data.pit_mode();
                 let pit_mode_changed = self.last_pit_mode != current_pit_mode;
                 let finished_stint = pit_mode_changed && current_pit_mode == PitStatus::InGarage;
                 self.last_pit_mode = current_pit_mode;
 
-                let active_participant = data.get_active_participant();
-                let lap_num = active_participant.current_lap;
-                let current_sector = active_participant.current_sector;
-                let sector_1_time = data.sector_1_time();
-                let sector_2_time = if current_sector > 0 { data.sector_2_time() } else { 0.0 };
-                let sector_3_time = if current_sector > 1 { data.sector_3_time() } else { 0.0 };
-                let current_lap_time = data.current_lap_time();
-                let lap_valid = data.is_lap_valid();
+                if finished_stint {
+                    self.stint_data.finalize();
 
-                let num_laps_in_list = self.lap_data.len();
-
-                let updating_existing_lap = self.lap_data.len() > 0 &&
-                    self.lap_data[num_laps_in_list - 1].time <= current_lap_time &&
-                    !finished_stint;
-                if updating_existing_lap {
-                    let previous_time = self.lap_data[num_laps_in_list - 1].time;
-                    if previous_time != current_lap_time && current_lap_time >= 0_f32 {
-                        self.lap_data[num_laps_in_list - 1].telemetry.update(&data);
-                    }
-
-                    self.lap_data[num_laps_in_list - 1].time = current_lap_time;
-                    self.lap_data[num_laps_in_list - 1].sector1_time = sector_1_time;
-                    self.lap_data[num_laps_in_list - 1].sector2_time = sector_2_time;
-                    self.lap_data[num_laps_in_list - 1].sector3_time = sector_3_time;
-                    self.lap_data[num_laps_in_list - 1].valid = lap_valid;
+                    let filename = generate_filename();
+                    match Stint::save_json(&self.stint_data, &filename) {
+                        Ok(()) => println!("Saved stint to {}", &filename),
+                        Err(_err) => eprintln!("Failed to save stint to {}!", &filename)
+                    };
+                    self.stint_data = Stint::default();
+                    self.stint_data.set_weather(&data);
                 } else {
-                    if num_laps_in_list > 0 {
-                        // need to update the last sector 3 time recording since the last tick doesn't get it before
-                        // we get to the next lap. The previous lap sector 3 time will stay populated until sector 3
-                        // is started again.
-                        self.lap_data[num_laps_in_list - 1].sector3_time = data.sector_3_time();
-                        self.lap_data[num_laps_in_list - 1].time = data.last_lap_time();
-
-                        // Update flags for all previous laps.
-                        for lap in &mut self.lap_data {
-                            lap.update_flags(&data);
-                        }
-                    }
-
-                    if !finished_stint {
-                        let mut lap = super::super::lap::Lap {
-                            lap_number: lap_num,
-                            time: current_lap_time,
-                            sector1_time: sector_1_time,
-                            sector2_time: sector_2_time,
-                            sector3_time: sector_3_time,
-                            valid: lap_valid,
-                            ..Default::default()
-                        };
-                        lap.telemetry.update(&data);
-                        self.lap_data.push(lap);
-                    } else {
-                        let filename = generate_filename();
-                        self.lap_data.remove(num_laps_in_list - 1);
-                        match Lap::save_json(&self.lap_data, &filename) {
-                            Ok(()) => println!("Saved {} laps to {}", self.lap_data.len(), &filename),
-                            Err(_err) => println!("Failed to saved {} laps to {}!", self.lap_data.len(), &filename)
-                        };
-                        self.lap_data.clear();
-                    }
+                    self.stint_data.update(&data);
                 }
 
                 iced::Task::none()
             },
             TimeTrialMessage::SelectLap(_lap_num) => {
-                // if self.lap_data.len() == 0 || lap_num >= self.lap_data.len() {
-                //     println!("{} is invalid for lap data of length {}", lap_num, self.lap_data.len());
-                //     return iced::Task::none()
-                // }
-
-                // let lap = &self.lap_data[lap_num];
-                // println!("Saving lap {}...", lap.lap_number);
-                // match lap.save_json(&generate_filename()) {
-                //     Ok(()) => println!("Lap {} saved", lap.lap_number),
-                //     Err(err) => eprintln!("{err}")
-                // };
-
                 iced::Task::none()
             },
         }
@@ -145,7 +91,7 @@ impl TimeTrialTower {
 
     pub fn view(&self) -> Element<'_, TimeTrialMessage> {
         let data = self.data.lock().expect("telemetry mutex poisoned");
-        let lap_rows = self.lap_data
+        let lap_rows = self.stint_data.laps
             .iter()
             .enumerate()
             .map(|(idx, info)| {

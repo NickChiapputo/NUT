@@ -27,13 +27,14 @@ TRACE_COLORS = ["#36c5f0", "#ffad42", "#43d19e", "#a78bfa", "#ff5c6c"]
 
 TIRE_POSITIONS = ["FL", "FR", "RL", "RR"]
 
-def load_stint(path):
+def load_stint(path) -> dict:
     with path.open("r", encoding="utf-8") as f:
         data = json.load(f)
 
-    stint_laps = data.get("lap", [])
+    stint = data.get("stint", {})
+    stint_laps = stint.get("laps", [])
     if not isinstance(stint_laps, list):
-        raise ValueError(f"'lap' is not an array in {path}")
+        raise ValueError(f"'laps' is not an array in {path}")
 
     records = []
     for i, lap in enumerate(stint_laps):
@@ -60,13 +61,22 @@ def load_stint(path):
     if not records:
         raise ValueError(f"No telemetry laps found in {path}")
 
-    return records
+    return {
+        "name": stint.get("name", ""),
+        "car": stint.get("car", ""),
+        "car_class": stint.get("car_class", ""),
+        "track_location": stint.get("track_location", ""),
+        "track_variation": stint.get("track_variation", ""),
+        "tire_compounds": stint.get("tire_compounds", []),
+        "laps": records
+    }
 
 
 def get_channels(stints):
     channels = set()
 
-    for stint_records in stints.values():
+    for stint in stints.values():
+        stint_records = stint["laps"]
         for record in stint_records:
             for point in record["points"]:
                 for key, value in point.items():
@@ -188,6 +198,18 @@ def main():
     style.configure("Panel.TFrame", background=PANEL_BG)
     style.configure("Panel.TLabel", background=PANEL_BG, foreground=TEXT)
     style.configure(
+        "Stint.TLabelframe",
+        background=PANEL_BG,
+        bordercolor=BORDER,
+        borderwidth=1,
+        relief="solid",
+    )
+    style.configure(
+        "Stint.TLabelframe.Label",
+        background=PANEL_BG,
+        foreground=TEXT,
+    )
+    style.configure(
         "Panel.TButton",
         background=CONTROL_BG,
         foreground=TEXT,
@@ -229,6 +251,7 @@ def main():
 
     ttk.Label(controls_panel, text="Stint", style="Panel.TLabel").pack(anchor="w", pady=(0, 2))
 
+    ttk.Label(controls_panel, text="Select stint", style="Panel.TLabel").pack(anchor="w", pady=(0, 2))
     stint_listbox = tk.Listbox(
         controls_panel,
         selectmode=tk.SINGLE,
@@ -255,6 +278,46 @@ def main():
     def get_selected_stint_name():
         selection = stint_listbox.curselection()
         return stint_names[selection[0]] if selection else None
+
+    stint_info = ttk.LabelFrame(
+        controls_panel,
+        text="Stint Info",
+        style="Stint.TLabelframe"
+    )
+    stint_info.pack(fill="x", pady=(0, 2))
+    stint_info_vars = {}
+    stint_info_fields = [
+        ("Driver", "name"),
+        ("Car", "car"),
+        ("Class", "car_class"),
+        ("Track", "track_location"),
+        ("Variant", "track_variation"),
+        ("Tyres", "tire_compounds"),
+    ]
+
+    for row, (label, key) in enumerate(stint_info_fields):
+        tk.Label(
+            stint_info,
+            text=label,
+            bg=PANEL_BG,
+            fg="#9aa6b2",
+            anchor="w",
+        ).grid(row=row, column=0, sticky="w", padx=(0, 12), pady=2)
+
+        value_var = tk.StringVar(value="—")
+        stint_info_vars[key] = value_var
+
+        tk.Label(
+            stint_info,
+            textvariable=value_var,
+            bg=PANEL_BG,
+            fg=TEXT,
+            anchor="w",
+            justify="left",
+            wraplength=190,
+        ).grid(row=row, column=1, sticky="ew", pady=2)
+
+    stint_info.grid_columnconfigure(1, weight=1)
 
     ttk.Label(controls_panel, text="Select laps", style="Panel.TLabel").pack(anchor="w", pady=(0, 2))
 
@@ -425,7 +488,7 @@ def main():
 
         def get_selected_laps():
             stint_name = get_selected_stint_name()
-            records = stints.get(stint_name, []) if stint_name else []
+            records = stints.get(stint_name, [])["laps"] if stint_name else []
             return [
                 records[i]
                 for i in lap_listbox.curselection()
@@ -634,12 +697,23 @@ def main():
         update_rounded_bounds()
         canvas.draw()  # Render the rounded backgrounds at those positions.
 
+    def display_stint_info(stint):
+        for key, var in stint_info_vars.items():
+            value = stint.get(key)
+
+            if isinstance(value, (list, tuple)):
+                value = ", ".join(map(str, value))
+
+            var.set(str(value) if value not in (None, "") else "—")
+
     def populate_lap_list(*_):
         stint_name = get_selected_stint_name()
         if stint_name is None:
             return
 
-        records = stints[stint_name]
+        stint = stints[stint_name]
+        display_stint_info(stint)
+        records = stint["laps"]
         lap_listbox.delete(0, tk.END)
 
         valid_times = [

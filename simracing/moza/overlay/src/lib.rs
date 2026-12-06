@@ -3,6 +3,7 @@ mod colors;
 mod lap;
 mod time_formatter;
 mod tower;
+mod stint;
 
 use std::sync::{Arc, Mutex};
 
@@ -92,6 +93,7 @@ struct DisplayedParticipantInfo {
     gap_time: f32,
     gap_laps: u32,
     best_lap_gap: f32,
+    is_active: bool,
 }
 
 #[derive(Clone, Default, Debug)]
@@ -252,6 +254,7 @@ impl Overlay {
                                 pit_status: data.pit_modes(index),
                                 pit_schedule: data.pit_schedules(index),
                                 race_state: data.race_states(index),
+                                is_active: info.is_active,
                                 relative_time: 0.0, // and below to be calculated next
                                 relative_laps: 0,
                                 gap_time: 0.0,

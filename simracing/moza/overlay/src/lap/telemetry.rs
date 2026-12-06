@@ -15,18 +15,25 @@ pub struct TelemetryPoint {
     brake: f32,
     clutch: f32,
     steering: f32,
+    unfiltered_throttle: f32,
+    unfiltered_brake: f32,
+    unfiltered_clutch: f32,
+    unfiltered_steering: f32,
 
     // car
     speed: f32,
     gear: i32,
     rpm: f32,
+    fuel_level: f32,
     abs_active: bool,
+    tcs_active: bool,
 
     // tires
     tire_y: Vec<f32>,
     tire_rps: Vec<f32>,
     tire_slip_speed: Vec<f32>,
     tire_temp: Vec<f32>,
+    tire_pressure: Vec<f32>,
     tire_height_above_ground: Vec<f32>,
     tire_wear: Vec<f32>,
     brake_temp_celsius: Vec<f32>,
@@ -42,6 +49,11 @@ pub struct TelemetryPoint {
     // suspension
     suspension_travel: Vec<f32>,
     ride_height: Vec<f32>,
+
+    // additional car data
+    wings: Vec<f32>,
+    engine_speed: f32,
+    engine_torque: f32,
 }
 
 impl LapTelemetry {
@@ -52,20 +64,27 @@ impl LapTelemetry {
             lap_distance: participant.current_lap_distance,
             time: data.current_lap_time(),
 
-            throttle: data.unfiltered_throttle(),
-            brake: data.unfiltered_brake(),
-            clutch: data.unfiltered_clutch(),
-            steering: data.unfiltered_steering(),
+            throttle: data.throttle(),
+            brake: data.brake(),
+            clutch: data.clutch(),
+            steering: data.steering(),
+            unfiltered_throttle: data.unfiltered_throttle(),
+            unfiltered_brake: data.unfiltered_brake(),
+            unfiltered_clutch: data.unfiltered_clutch(),
+            unfiltered_steering: data.unfiltered_steering(),
 
             speed: data.speed(),
             gear: data.gear(),
             rpm: data.rpm(),
+            fuel_level: data.fuel_level(),
             abs_active: data.abs_active(),
+            tcs_active: data.tcs_active(),
 
             tire_y: data.tire_y(),
             tire_rps: data.tire_rps(),
             tire_slip_speed: data.tire_slip_speed(),
             tire_temp: data.tire_temp(),
+            tire_pressure: data.air_pressure(),
             tire_height_above_ground: data.tire_height_above_ground(),
             tire_wear: data.tire_wear(),
             brake_temp_celsius: data.brake_temp_celsius(),
@@ -80,6 +99,10 @@ impl LapTelemetry {
 
             suspension_travel: data.suspension_travel(),
             ride_height: data.ride_height(),
+
+            wings: data.wings(),
+            engine_speed: data.engine_speed(),
+            engine_torque: data.engine_torque(),
         });
     }
 

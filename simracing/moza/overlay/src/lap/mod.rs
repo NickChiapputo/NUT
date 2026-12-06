@@ -4,12 +4,6 @@ use serde::{Deserialize, Serialize};
 
 use super::PCars2Data;
 
-#[derive(Serialize, Deserialize)]
-struct LapFile {
-    format_version: u16,
-    lap: Vec<Lap>,
-}
-
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Lap {
     pub lap_number: u32,
@@ -31,6 +25,15 @@ pub struct Lap {
     pub session_best_sector2: bool,
     pub session_best_sector3: bool,
     pub telemetry: telemetry::LapTelemetry,
+
+    // Weather at the start of the lap
+    pub ambient_temperature: f32,
+    pub track_temperature: f32,
+    pub rain_density: f32,
+    pub wind_speed: f32,
+    pub wind_direction_x: f32,
+    pub wind_direction_y: f32,
+    pub cloud_brightness: f32,
 }
 
 impl Lap {
@@ -52,16 +55,5 @@ impl Lap {
         self.personal_best_sector1 = self.valid && self.sector1_time == data.personal_best_sector1_time();
         self.personal_best_sector2 = self.valid && self.sector2_time == data.personal_best_sector2_time();
         self.personal_best_sector3 = self.valid && self.sector3_time == data.personal_best_sector3_time();
-    }
-
-    pub fn save_json(laps: &[Lap], path: &str) -> Result<(), Box<dyn std::error::Error>> {
-        let file = LapFile {
-            format_version: 1,
-            lap: laps.to_vec(),
-        };
-
-        let json = serde_json::to_vec_pretty(&file)?;
-        std::fs::write(path, json)?;
-        Ok(())
     }
 }

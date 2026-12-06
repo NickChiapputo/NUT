@@ -1,5 +1,16 @@
 use iced::Color;
 
+pub const DRIVER_COLORS: [Color; 8] = [
+    Color::from_rgb(0.20, 0.55, 0.95),
+    Color::from_rgb(0.95, 0.35, 0.30),
+    Color::from_rgb(0.25, 0.75, 0.50),
+    Color::from_rgb(0.90, 0.65, 0.20),
+    Color::from_rgb(0.65, 0.40, 0.90),
+    Color::from_rgb(0.20, 0.75, 0.78),
+    Color::from_rgb(0.90, 0.40, 0.68),
+    Color::from_rgb(0.70, 0.72, 0.30),
+];
+
 pub const USER_COLOR: Color = Color {
     r: 0.505,
     g: 0.631,
@@ -67,40 +78,4 @@ pub fn get_time_attack_time_color(valid: bool, world_best: bool, personal_best: 
     } else {
         FOREGROUND_COLOR
     }
-}
-
-/// Calculate foreground text colors from best and last laps compared to fastest in the session.
-///
-/// # Arguments
-/// - `viewed_participant_index`    Currently viewed participant
-/// - `best_lap_opt`                Best lap time [Option].
-/// - `last_lap_opt`                Last lap time [Option].
-/// - `fastest_session_lap`         Fastest overall lap in the session (in seconds).
-///
-/// # Returns
-/// Tuple containing the main, best lap, and last lap text colors.
-pub fn get_text_colors(
-    is_viewed_participant: bool,
-    best_lap_opt: Option<f32>,
-    last_lap_opt: Option<f32>,
-    fastest_session_lap: f32
-) -> (Color, Color, Color) {
-    let best_lap_exists = best_lap_opt.is_some();
-    let last_lap_exists = last_lap_opt.is_some();
-    let best_lap_is_fastest_lap = if best_lap_exists {fastest_session_lap == best_lap_opt.unwrap()} else {false};
-    let last_lap_is_fastest_lap = if last_lap_exists {fastest_session_lap == last_lap_opt.unwrap()} else {false};
-
-    let main_color = if is_viewed_participant { USER_COLOR } else { FOREGROUND_COLOR };
-
-    let best_lap_color =
-        if best_lap_exists && best_lap_is_fastest_lap { FASTEST_LAP_COLOR }
-        else if is_viewed_participant { USER_COLOR }
-        else { FOREGROUND_COLOR };
-
-    let last_lap_color =
-        if best_lap_exists && last_lap_exists && last_lap_is_fastest_lap { FASTEST_LAP_COLOR }
-        else if is_viewed_participant { USER_COLOR }
-        else { FOREGROUND_COLOR };
-
-    (main_color, best_lap_color, last_lap_color)
 }
