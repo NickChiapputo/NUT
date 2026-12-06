@@ -105,13 +105,4 @@ impl LapTelemetry {
             engine_torque: data.engine_torque(),
         });
     }
-
-    pub fn to_series(&self) -> iced_plot::Series {
-        let points = self
-            .points
-            .iter()
-            .map(|p| [p.lap_distance as f64, p.speed as f64])
-            .collect();
-        iced_plot::Series::line_only(points, iced_plot::LineStyle::solid().with_pixel_width(4.0))
-    }
 }

@@ -65,7 +65,6 @@ pub struct Overlay {
     last_state: PCars2SessionState,
     fastest_session_lap: f32,
     lap_data: Vec<lap::Lap>,
-    plot: Option<iced_plot::PlotWidget>,
     selected_laps_for_telemetry: Vec<usize>,
 }
 
@@ -78,7 +77,7 @@ enum TowerMode {
 #[derive(Clone)]
 struct DisplayedParticipantInfo {
     name: String,
-    index: usize,
+    _index: usize,
     overall_position: u32,
     lap: u32,
     lap_distance: f32,
@@ -102,9 +101,6 @@ enum Message {
     SelfUpdates,
     OtherDriverUpdates,
     Log,
-    SelectLap(usize),
-    Plot(iced_plot::PlotUiMessage),
-
     Race(tower::race::RaceMessage),
     TimeTrial(tower::time_trial::TimeTrialMessage)
 }
@@ -125,7 +121,6 @@ impl Overlay {
             last_state: PCars2SessionState::SessionInvalid,
             fastest_session_lap: -1.0,
             lap_data: Vec::new(),
-            plot: None,
             selected_laps_for_telemetry: Vec::new(),
         }
     }
@@ -244,7 +239,7 @@ impl Overlay {
                         } else {
                             Some(DisplayedParticipantInfo {
                                 name: info.name.clone(),
-                                index: index,
+                                _index: index,
                                 overall_position: info.race_position,
                                 lap: info.current_lap,
                                 lap_distance: info.current_lap_distance,
@@ -317,30 +312,6 @@ impl Overlay {
 
                 iced::Task::none()
             },
-            Message::SelectLap(lap_num) => {
-                if self.selected_laps_for_telemetry.contains(&lap_num) {
-                    if let Some(index) = self.selected_laps_for_telemetry.iter().position(|&value| value == lap_num) {
-                        self.selected_laps_for_telemetry.remove(index);
-                    }
-                } else {
-                    self.selected_laps_for_telemetry.push(lap_num);
-                }
-
-                let mut plot_widget_builder = iced_plot::PlotWidgetBuilder::new()
-                    .with_x_label("Lap Distance")
-                    .with_y_label("Speed");
-                for lap_num in self.selected_laps_for_telemetry.iter() {
-                    plot_widget_builder = plot_widget_builder
-                        .add_series(self.lap_data[*lap_num].telemetry.to_series());
-                }
-
-                self.plot = match plot_widget_builder.build() {
-                    Ok(plot) => Some(plot),
-                    Err(_) => None
-                };
-
-                iced::Task::none()
-            },
             Message::Log => {
 
                 iced::Task::none()
@@ -364,9 +335,6 @@ impl Overlay {
 
                 iced::Task::none()
             },
-            _ => {
-                iced::Task::none()
-            }
         }
     }
 
