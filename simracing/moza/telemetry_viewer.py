@@ -195,6 +195,7 @@ def main():
     style = ttk.Style(root)
     style.theme_use("clam")  # Lets ttk widgets use custom colors
 
+    style.configure("Main.TFrame", background=PANEL_BG)
     style.configure("Panel.TFrame", background=PANEL_BG)
     style.configure("Panel.TLabel", background=PANEL_BG, foreground=TEXT)
     style.configure(
@@ -237,7 +238,14 @@ def main():
         selectforeground=[("readonly", TEXT)],
     )
 
-    main_frame = ttk.Frame(root)
+    style.configure(
+        "Comparison.TFrame",
+        background=PANEL_BG,
+        borderwidth=0,
+        relief="flat",
+    )
+
+    main_frame = ttk.Frame(root, style="Main.TFrame")
     main_frame.pack(fill=tk.BOTH, expand=True)
 
     controls_panel = ttk.Frame(main_frame, padding=8, style="Panel.TFrame")
@@ -246,10 +254,141 @@ def main():
     plot_panel = ttk.Frame(main_frame)
     plot_panel.grid(row=0, column=1, sticky="nsew")
 
+    comparison_panel = ttk.Frame(main_frame, padding=8, width=220, style="Panel.TFrame")
+    comparison_panel.grid(row=0, column=2, sticky="ns", padx=(8, 8), pady=8)
+    comparison_panel.grid_propagate(False)
+
+    ttk.Label(
+        comparison_panel,
+        text="Selected Laps",
+        style="Panel.TLabel",
+    ).pack(anchor="w", pady=(0, 6))
+
+    comparison_laps_list = tk.Text(
+        comparison_panel,
+        width=28,
+        height=8,
+        bg=CONTROL_BG,
+        fg=TEXT,
+        wrap=tk.WORD,
+        borderwidth=0,
+        highlightthickness=0,
+        relief="flat",
+        state=tk.DISABLED,
+    )
+    comparison_laps_list.pack(fill=tk.BOTH, expand=True)
+
+    comparison_lap_items = {}
+
+    def sync_comparison_laps(*_):
+        stint_name = get_selected_stint_name()
+        if stint_name is None:
+            return
+
+        records = stints[stint_name]["laps"]
+        selected_indices = {
+            i for i in lap_listbox.curselection()
+            if i < len(records)
+        }
+
+        # Update this stint's entries while preserving entries from other stints.
+        for key in list(comparison_lap_items):
+            existing_stint, lap_index = key
+            if existing_stint == stint_name and lap_index not in selected_indices:
+                del comparison_lap_items[key]
+
+        for lap_index in selected_indices:
+            record = records[lap_index]
+            key = (stint_name, lap_index)
+            comparison_lap_items[key] = (
+                f"{stint_name} — {record['label']} ({record['time']})"
+            )
+
+        comparison_laps_list.configure(state=tk.NORMAL)
+        comparison_laps_list.delete("1.0", tk.END)
+
+        for (stint, lap_index), _ in comparison_lap_items.items():
+            record = stints[stint]["laps"][lap_index]
+            comparison_laps_list.insert(
+                tk.END,
+                f"{stint}\n  {record['label']} ({record['time']})\n\n",
+            )
+
+        comparison_laps_list.configure(state=tk.DISABLED)
+
+
+
     main_frame.columnconfigure(1, weight=1)
     main_frame.rowconfigure(0, weight=1)
 
-    ttk.Label(controls_panel, text="Stint", style="Panel.TLabel").pack(anchor="w", pady=(0, 2))
+    filter_fields = {
+        "Driver": "name",
+        "Car": "car",
+        "Car class": "car_class",
+        "Track variation": "track_variation",
+    }
+    ALL_FILTER = "All"
+
+    stint_filter_vars = {}
+    stint_filter_boxes = {}
+
+    stint_filters_frame = ttk.Frame(controls_panel, style="Panel.TFrame")
+    stint_filters_frame.pack(fill=tk.X, pady=(0, 6))
+
+    def filter_stints(*_):
+        stint_listbox.selection_clear(0, tk.END)
+        stint_listbox.delete(0, tk.END)
+        visible_stint_names.clear()
+
+        for stint_key, stint in stints.items():
+            if all(
+                stint_filter_vars[label].get() == ALL_FILTER
+                or str(stint.get(key, "")) == stint_filter_vars[label].get()
+                for label, key in filter_fields.items()
+            ):
+                visible_stint_names.append(stint_key)
+                stint_listbox.insert(tk.END, stint_key)
+
+
+        lap_listbox.delete(0, tk.END)
+
+    for row, (label, key) in enumerate(filter_fields.items()):
+        ttk.Label(
+            stint_filters_frame,
+            text=label,
+            style="Panel.TLabel",
+        ).grid(row=row, column=0, sticky="w", padx=(0, 6), pady=2)
+
+        var = tk.StringVar(value=ALL_FILTER)
+        box = ttk.Combobox(
+            stint_filters_frame,
+            textvariable=var,
+            state="readonly",
+            width=20,
+        )
+        box.grid(row=row, column=1, sticky="ew", pady=2)
+        box.bind("<<ComboboxSelected>>", filter_stints)
+
+        stint_filter_vars[label] = var
+        stint_filter_boxes[label] = box
+
+    stint_filters_frame.grid_columnconfigure(1, weight=1)
+
+    visible_stint_names = []
+
+    def populate_stint_filters():
+        for label, key in filter_fields.items():
+            values = {
+                str(stint[key])
+                for stint in stints.values()
+                if stint.get(key) not in (None, "")
+            }
+
+            options = [ALL_FILTER] + sorted(values, key=str.casefold)
+            stint_filter_boxes[label]["values"] = options
+            stint_filter_vars[label].set(ALL_FILTER)
+
+        filter_stints()
 
     ttk.Label(controls_panel, text="Select stint", style="Panel.TLabel").pack(anchor="w", pady=(0, 2))
     stint_listbox = tk.Listbox(
@@ -277,7 +416,7 @@ def main():
 
     def get_selected_stint_name():
         selection = stint_listbox.curselection()
-        return stint_names[selection[0]] if selection else None
+        return visible_stint_names[selection[0]] if selection else None
 
     stint_info = ttk.LabelFrame(
         controls_panel,
@@ -487,13 +626,14 @@ def main():
         nonlocal cursor_lines, cursor_axes, hover_readouts
 
         def get_selected_laps():
-            stint_name = get_selected_stint_name()
-            records = stints.get(stint_name, [])["laps"] if stint_name else []
-            return [
-                records[i]
-                for i in lap_listbox.curselection()
-                if i < len(records)
-            ]
+            selected_laps = []
+
+            for stint_name, lap_index in comparison_lap_items:
+                records = stints.get(stint_name, {}).get("laps", [])
+                if lap_index < len(records):
+                    selected_laps.append(records[lap_index])
+
+            return selected_laps
 
         fig.clear()
         fig.set_facecolor(PANEL_BG)
@@ -733,17 +873,25 @@ def main():
                 selectforeground=text_color,
             )
 
-        if lap_listbox.size():
-            lap_listbox.selection_set(0)
-            if lap_listbox.size() > 1:
-                lap_listbox.selection_set(1)
+        saved_indices = [
+            lap_index
+            for saved_stint, lap_index in comparison_lap_items
+            if saved_stint == stint_name and lap_index < lap_listbox.size()
+        ]
 
+        for lap_index in saved_indices:
+            lap_listbox.selection_set(lap_index)
+
+        sync_comparison_laps()
+        update_plots()
+    def on_lap_selection_changed(*_):
+        sync_comparison_laps()
         update_plots()
     stint_listbox.bind("<<ListboxSelect>>", populate_lap_list)
-    lap_listbox.bind("<<ListboxSelect>>", update_plots)
+    lap_listbox.bind("<<ListboxSelect>>", on_lap_selection_changed)
 
     add_plot_row()
-    populate_lap_list()
+    populate_stint_filters()
     root.mainloop()
 
 
