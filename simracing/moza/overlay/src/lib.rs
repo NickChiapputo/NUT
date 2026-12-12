@@ -145,13 +145,13 @@ impl Overlay {
                         shared_memory::PCars2SessionState::SessionInvalid => {
                             TowerMode::None
                         },
-                        shared_memory::PCars2SessionState::SessionPractice |
                         shared_memory::PCars2SessionState::SessionQualify |
                         shared_memory::PCars2SessionState::SessionFormationLap |
                         shared_memory::PCars2SessionState::SessionRace => {
                             TowerMode::Race(tower::race::RaceTower::new(WIDTH, HEIGHT,
                                 data.laps_in_event(), data.session_duration()))
                         },
+                        shared_memory::PCars2SessionState::SessionPractice |
                         shared_memory::PCars2SessionState::SessionTest |
                         shared_memory::PCars2SessionState::SessionTimeAttack => {
                             TowerMode::TimeTrial(tower::time_trial::TimeTrialTower::new(Arc::clone(&self.data)))
