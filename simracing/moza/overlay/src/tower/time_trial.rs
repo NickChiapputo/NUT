@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use serde::Serialize;
 use iced::{
     time,
     widget::{column, container, row, button, text},
@@ -12,13 +13,27 @@ use crate::stint::Stint;
 use crate::colors;
 use crate::time_formatter::format_duration_from_f32;
 
+#[derive(Serialize)]
+struct SessionFile<'a> {
+    format_version: u16,
+    name: String,
+    car: String,
+    car_class: String,
+    track_location: String,
+    track_variation: String,
+    pub stints: &'a [Stint],
+}
+
 pub struct TimeTrialTower {
     data: Arc<Mutex<super::super::PCars2Data>>,
-    stint_data: Stint,
-    last_state: super::super::PCars2SessionState,
+    stints: Vec<Stint>,
     last_pit_mode: PitStatus,
-    fastest_session_lap: f32,
-    stint_initialized: bool,
+
+    name: String,
+    car: String,
+    car_class: String,
+    track_location: String,
+    track_variation: String,
 }
 
 #[derive(Clone, Debug)]
@@ -28,16 +43,28 @@ pub enum TimeTrialMessage {
 }
 
 impl TimeTrialTower {
-    pub fn new(
-        data: Arc<Mutex<super::super::PCars2Data>>,
-    ) -> Self {
+    pub fn new(data: Arc<Mutex<super::super::PCars2Data>>) -> Self {
+        let (name, car, car_class, track_location, track_variation) = {
+            let data_guard = data.lock().expect("telemetry mutex poisoned");
+
+            (
+                data_guard.get_active_participant().name.clone(),
+                data_guard.car_name(),
+                data_guard.car_class_name(),
+                data_guard.track_location(),
+                data_guard.track_variation(),
+            )
+        };
+
         TimeTrialTower {
             data,
-            stint_data: Stint::default(),
-            last_state: super::super::PCars2SessionState::SessionInvalid,
+            stints: Vec::new(),
             last_pit_mode: PitStatus::InGarage,
-            fastest_session_lap: -1.0,
-            stint_initialized: false,
+            name,
+            car,
+            car_class,
+            track_location,
+            track_variation,
         }
     }
 
@@ -46,39 +73,24 @@ impl TimeTrialTower {
             TimeTrialMessage::Tick => {
                 let data = self.data.lock().expect("telemetry mutex poisoned");
 
-                if !self.stint_initialized {
-                    self.stint_data.set_weather(&data);
-                    self.stint_initialized = true;
-                }
-
-                if self.last_state != data.session_state() {
-                    self.fastest_session_lap = -1.0;
-                    self.last_state = data.session_state();
-                    self.stint_data = Stint::default();
-                    self.stint_data.set_weather(&data);
-                }
-
-                if !data.session_is_valid() {
-                    return iced::Task::none();
-                }
-
                 let current_pit_mode = data.pit_mode();
                 let pit_mode_changed = self.last_pit_mode != current_pit_mode;
                 let finished_stint = pit_mode_changed && current_pit_mode == PitStatus::InGarage;
                 self.last_pit_mode = current_pit_mode;
 
-                if finished_stint {
-                    self.stint_data.finalize();
+                if self.stints.is_empty() {
+                    println!("[TimeTrialTower]: Creating first stint.");
+                    self.stints.push(Stint::new(&data));
+                    return iced::Task::none();
+                }
 
-                    let filename = generate_filename();
-                    match Stint::save_json(&self.stint_data, &filename) {
-                        Ok(()) => println!("Saved stint to {}", &filename),
-                        Err(_err) => eprintln!("Failed to save stint to {}!", &filename)
-                    };
-                    self.stint_data = Stint::default();
-                    self.stint_data.set_weather(&data);
+                let last_stint_index = self.stints.len() - 1;
+                if finished_stint {
+                    println!("[TimeTrialTower]: Finishing a stint.");
+                    self.stints[last_stint_index].finalize();
+                    self.stints.push(Stint::new(&data));
                 } else {
-                    self.stint_data.update(&data);
+                    self.stints[last_stint_index].update(&data);
                 }
 
                 iced::Task::none()
@@ -90,11 +102,14 @@ impl TimeTrialTower {
     }
 
     pub fn view(&self) -> Element<'_, TimeTrialMessage> {
-        let data = self.data.lock().expect("telemetry mutex poisoned");
-        let lap_rows = self.stint_data.laps
+        let laps: Vec<&crate::lap::Lap> = self.stints
+            .iter()
+            .flat_map(|stint| stint.laps.iter())
+            .collect();
+        let lap_rows = laps
             .iter()
             .enumerate()
-            .map(|(idx, info)| {
+            .map(|(idx, &info)| {
                 let lap_time_color = colors::get_time_attack_time_color(info.valid, info.world_best_lap,
                     info.personal_best_lap, info.session_best_lap);
                 let sector1_color = colors::get_time_attack_time_color(info.valid, info.world_best_sector1,
@@ -120,6 +135,7 @@ impl TimeTrialTower {
                 .into()
             });
 
+        let data = self.data.lock().expect("telemetry mutex poisoned");
         container(
             column![
                 column![
@@ -168,6 +184,45 @@ impl TimeTrialTower {
         Subscription::batch([
             time::every(Duration::from_millis(50)).map(|_| TimeTrialMessage::Tick),
         ])
+    }
+
+    fn save_json(&self) -> Result<String, Box<dyn std::error::Error>> {
+        let file = SessionFile {
+            format_version: 1,
+            name: self.name.clone(),
+            car: self.car.clone(),
+            car_class: self.car_class.clone(),
+            track_location: self.track_location.clone(),
+            track_variation: self.track_variation.clone(),
+            stints: &self.stints,
+        };
+
+        let json = serde_json::to_vec_pretty(&file)?;
+        let path = generate_filename();
+        std::fs::write(&path, json)?;
+        Ok(path)
+    }
+}
+
+impl Drop for TimeTrialTower {
+    fn drop(&mut self) {
+        println!("[Drop]: TimeTrialTower dropping, ending session");
+
+        let last_stint_index = self.stints.len() - 1;
+        self.stints[last_stint_index].finalize();
+
+        // Don't save anything if there are not laps in this session.
+        // AMS2 can create random ghost sessions when leaving a session
+        // and we obviously don't want to save those.
+        if !self.stints.iter().any(|stint| !stint.laps.is_empty()) {
+            println!("[Drop]: No laps in the session, not saving anything.");
+            return;
+        }
+
+        match self.save_json() {
+            Ok(save_path) => println!("[Drop]: Saved session to {}!", save_path),
+            Err(_err) => eprintln!("[Drop]: Failed to save session!")
+        }
     }
 }
 

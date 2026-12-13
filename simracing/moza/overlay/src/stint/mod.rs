@@ -1,33 +1,19 @@
 use crate::lap::Lap;
 
-use serde::{Serialize};
+use serde::Serialize;
 
-#[derive(Serialize)]
-struct StintFile<'a> {
-    format_version: u16,
-    stint: &'a Stint,
-}
-
-#[derive(Default, Serialize)]
+#[derive(Clone, Default, Serialize)]
 pub struct Stint {
-    name: String,
-    car: String,
-    car_class: String,
-    track_location: String,
-    track_variation: String,
     tire_compounds: Vec<String>,
     pub laps: Vec<Lap>
 }
 
 impl Stint {
-    pub fn set_weather(&mut self, data: &std::sync::MutexGuard<'_, super::PCars2Data>) {
-        self.name = data.get_active_participant().name;
-        self.car = data.car_name();
-        self.car_class = data.car_class_name();
-        self.track_location = data.track_location();
-        self.track_variation = data.track_variation();
-        self.tire_compounds = data.tire_compounds();
-        self.laps = Vec::new();
+    pub fn new(data: &std::sync::MutexGuard<'_, super::PCars2Data>) -> Self {
+        Stint {
+            tire_compounds: data.tire_compounds(),
+            laps: Vec::new()
+        }
     }
 
     pub fn update(&mut self, data: &std::sync::MutexGuard<'_, super::PCars2Data>) {
@@ -99,16 +85,5 @@ impl Stint {
         if self.laps.len() > 0 {
             self.laps.remove(self.laps.len() - 1);
         }
-    }
-
-    pub fn save_json(stint: &Stint, path: &str) -> Result<(), Box<dyn std::error::Error>> {
-        let file = StintFile {
-            format_version: 1,
-            stint,
-        };
-
-        let json = serde_json::to_vec_pretty(&file)?;
-        std::fs::write(path, json)?;
-        Ok(())
     }
 }

@@ -27,57 +27,66 @@ TRACE_COLORS = ["#36c5f0", "#ffad42", "#43d19e", "#a78bfa", "#ff5c6c"]
 
 TIRE_POSITIONS = ["FL", "FR", "RL", "RR"]
 
-def load_stint(path) -> dict:
+def load_session(path) -> dict:
     with path.open("r", encoding="utf-8") as f:
         data = json.load(f)
 
-    stint = data.get("stint", {})
-    stint_laps = stint.get("laps", [])
-    if not isinstance(stint_laps, list):
-        raise ValueError(f"'laps' is not an array in {path}")
+    stints = data.get("stints", [])
+    if not isinstance(stints, list):
+        raise ValueError(f"'stints' is not an array in {path}")
 
     records = []
-    for i, lap in enumerate(stint_laps):
-        telemetry = lap.get("telemetry", {})
-        points = telemetry.get("points", [])
+    tire_compounds = []
 
-        if not points:
-            continue
+    for stint_index, stint in enumerate(stints, start=1):
+        stint_laps = stint.get("laps", [])
+        if not isinstance(stint_laps, list):
+            raise ValueError(f"'laps' is not an array in stint {stint_index} of {path}")
 
-        # convert speed from m/s to km/h
-        for point in points:
-            speed = point.get("speed")
-            if isinstance(speed, (int, float)):
-                point["speed"] = speed * 3.6
+        compounds = stint.get("tire_compounds", [])
+        if isinstance(compounds, list):
+            tire_compounds.extend(compounds)
 
-        lap_number = lap.get("lap_number", i + 1)
-        label = f"Lap {lap_number}"
-        records.append({
-            "label": label,
-            "time": lap.get("time"),
-            "points": points
-        })
+        for lap_index, lap in enumerate(stint_laps, start=1):
+            telemetry = lap.get("telemetry", {})
+            points = telemetry.get("points", [])
+
+            if not points:
+                continue
+
+            # Convert speed from m/s to km/h.
+            for point in points:
+                speed = point.get("speed")
+                if isinstance(speed, (int, float)):
+                    point["speed"] = speed * 3.6
+
+            lap_number = lap.get("lap_number", lap_index)
+            records.append({
+                "label": f"Stint {stint_index} — Lap {lap_number}",
+                "time": lap.get("time"),
+                "points": points,
+            })
 
     if not records:
         raise ValueError(f"No telemetry laps found in {path}")
 
     return {
-        "name": stint.get("name", ""),
-        "car": stint.get("car", ""),
-        "car_class": stint.get("car_class", ""),
-        "track_location": stint.get("track_location", ""),
-        "track_variation": stint.get("track_variation", ""),
-        "tire_compounds": stint.get("tire_compounds", []),
-        "laps": records
+        "name": data.get("name", ""),
+        "car": data.get("car", ""),
+        "car_class": data.get("car_class", ""),
+        "track_location": data.get("track_location", ""),
+        "track_variation": data.get("track_variation", ""),
+        "tire_compounds": tire_compounds,
+        "laps": records,
     }
 
 
-def get_channels(stints):
+def get_channels(sessions):
     channels = set()
 
-    for stint in stints.values():
-        stint_records = stint["laps"]
-        for record in stint_records:
+    for session in sessions.values():
+        session_records = session["laps"]
+        for record in session_records:
             for point in record["points"]:
                 for key, value in point.items():
                     if isinstance(value, (int, float)) and not isinstance(value, bool):
@@ -171,20 +180,20 @@ def main():
 
     files = sorted(Path(args.folder).glob("*.json"))
     if not files:
-        raise SystemExit("No stint JSON files found in the folder.")
+        raise SystemExit("No session JSON files found in the folder.")
 
-    stints = {}
+    sessions = {}
     for path in files:
         try:
-            stints[path.name] = load_stint(path)
+            sessions[path.name] = load_session(path)
         except (OSError, json.JSONDecodeError, ValueError) as exc:
             print(f"Skipping {path.name}: {exc}")
 
-    stint_names = list(stints)
-    if not stint_names:
-        raise SystemExit("Could not load any valid stint files.")
+    session_names = list(sessions)
+    if not session_names:
+        raise SystemExit("Could not load any valid session files.")
 
-    channels = get_channels(stints)
+    channels = get_channels(sessions)
     if not channels:
         raise SystemExit("No numeric telemetry channels found.")
 
@@ -199,14 +208,14 @@ def main():
     style.configure("Panel.TFrame", background=PANEL_BG)
     style.configure("Panel.TLabel", background=PANEL_BG, foreground=TEXT)
     style.configure(
-        "Stint.TLabelframe",
+        "Session.TLabelframe",
         background=PANEL_BG,
         bordercolor=BORDER,
         borderwidth=1,
         relief="solid",
     )
     style.configure(
-        "Stint.TLabelframe.Label",
+        "Session.TLabelframe.Label",
         background=PANEL_BG,
         foreground=TEXT,
     )
@@ -279,23 +288,23 @@ def main():
     comparison_laps_list.pack(fill=tk.BOTH, expand=True)
 
     comparison_lap_items = {}
-    visible_laps = [] # Each entry: (stint_key, lap_index, record)
+    visible_laps = [] # Each entry: (session_key, lap_index, record)
 
     def format_lap_time(seconds):
         minutes = int(seconds // 60)
         remaining_seconds = seconds - minutes * 60
         return f"{minutes:02d}:{remaining_seconds:06.3f}"
-    def stint_filter_description(stint):
+    def session_filter_description(session):
         return " | ".join(
-            str(stint[key])
+            str(session[key])
             for key in filter_fields.values()
-            if stint.get(key) not in (None, "")
+            if session.get(key) not in (None, "")
         )
     def sync_comparison_laps(*_):
         selected_rows = set(lap_listbox.curselection())
         visible_keys = {
-            (stint_key, lap_index)
-            for stint_key, lap_index, _ in visible_laps
+            (session_key, lap_index)
+            for session_key, lap_index, _ in visible_laps
         }
         selected_keys = {
             (visible_laps[row][0], visible_laps[row][1])
@@ -311,22 +320,22 @@ def main():
             if row >= len(visible_laps):
                 continue
 
-            stint_key, lap_index, record = visible_laps[row]
-            driver = stints[stint_key].get("name", stint_key)
-            comparison_lap_items[(stint_key, lap_index)] = (
+            session_key, lap_index, record = visible_laps[row]
+            driver = sessions[session_key].get("name", session_key)
+            comparison_lap_items[(session_key, lap_index)] = (
                 f"{driver} — {record['label']} ({record['time']})"
             )
 
         comparison_laps_list.configure(state=tk.NORMAL)
         comparison_laps_list.delete("1.0", tk.END)
 
-        for stint_key, lap_index in comparison_lap_items:
-            stint = stints[stint_key]
-            record = stint["laps"][lap_index]
+        for session_key, lap_index in comparison_lap_items:
+            session = sessions[session_key]
+            record = session["laps"][lap_index]
 
             comparison_laps_list.insert(
                 tk.END,
-                f"{stint_filter_description(stint)} — "
+                f"{session_filter_description(session)} — "
                 f"{format_lap_time(record['time'])}\n\n",
             )
 
@@ -345,20 +354,20 @@ def main():
     }
     ALL_FILTER = "All"
 
-    stint_filter_vars = {}
-    stint_filter_boxes = {}
+    session_filter_vars = {}
+    session_filter_boxes = {}
 
-    stint_filters_frame = ttk.Frame(controls_panel, style="Panel.TFrame")
-    stint_filters_frame.pack(fill=tk.X, pady=(0, 6))
+    session_filters_frame = ttk.Frame(controls_panel, style="Panel.TFrame")
+    session_filters_frame.pack(fill=tk.X, pady=(0, 6))
 
-    def filter_stints(*_):
+    def filter_sessions(*_):
         lap_listbox.delete(0, tk.END)
         visible_laps.clear()
 
-        for stint_key, stint in stints.items():
+        for session_key, session in sessions.items():
             matches = all(
-                stint_filter_vars[label].get() == ALL_FILTER
-                or str(stint.get(key, "")) == stint_filter_vars[label].get()
+                session_filter_vars[label].get() == ALL_FILTER
+                or str(session.get(key, "")) == session_filter_vars[label].get()
                 for label, key in filter_fields.items()
             )
             if not matches:
@@ -366,17 +375,17 @@ def main():
 
         lap_entries = []
 
-        for stint_key, stint in stints.items():
+        for session_key, session in sessions.items():
             matches = all(
-                stint_filter_vars[label].get() == ALL_FILTER
-                or str(stint.get(key, "")) == stint_filter_vars[label].get()
+                session_filter_vars[label].get() == ALL_FILTER
+                or str(session.get(key, "")) == session_filter_vars[label].get()
                 for label, key in filter_fields.items()
             )
             if not matches:
                 continue
 
-            for lap_index, record in enumerate(stint.get("laps", [])):
-                lap_entries.append((stint_key, lap_index, record))
+            for lap_index, record in enumerate(session.get("laps", [])):
+                lap_entries.append((session_key, lap_index, record))
 
         lap_entries.sort(
             key=lambda entry: (
@@ -390,15 +399,15 @@ def main():
         )
 
         visible_laps.clear()
-        for stint_key, lap_index, record in lap_entries:
-            visible_laps.append((stint_key, lap_index, record))
-            stint = stints[stint_key]
+        for session_key, lap_index, record in lap_entries:
+            visible_laps.append((session_key, lap_index, record))
+            session = sessions[session_key]
 
             row = lap_listbox.size()
             lap_listbox.insert(
                 tk.END,
                 f"{format_lap_time(record['time'])} — "
-                f"{stint_filter_description(stint)}",
+                f"{session_filter_description(session)}",
             )
             lap_listbox.itemconfig(
                 row,
@@ -411,39 +420,44 @@ def main():
 
     for row, (label, key) in enumerate(filter_fields.items()):
         ttk.Label(
-            stint_filters_frame,
+            session_filters_frame,
             text=label,
             style="Panel.TLabel",
         ).grid(row=row, column=0, sticky="w", padx=(0, 6), pady=2)
 
         var = tk.StringVar(value=ALL_FILTER)
         box = ttk.Combobox(
-            stint_filters_frame,
+            session_filters_frame,
             textvariable=var,
             state="readonly",
             width=20,
         )
         box.grid(row=row, column=1, sticky="ew", pady=2)
-        box.bind("<<ComboboxSelected>>", filter_stints)
+        box.bind("<<ComboboxSelected>>", filter_sessions)
 
-        stint_filter_vars[label] = var
-        stint_filter_boxes[label] = box
+        session_filter_vars[label] = var
+        session_filter_boxes[label] = box
 
-    stint_filters_frame.grid_columnconfigure(1, weight=1)
+    session_filters_frame.grid_columnconfigure(1, weight=1)
 
-    def populate_stint_filters():
+    def populate_session_filters():
         for label, key in filter_fields.items():
+            print(f"Populating filters for {label}:{key}")
             values = {
-                str(stint[key])
-                for stint in stints.values()
-                if stint.get(key) not in (None, "")
+                str(session[key])
+                for session in sessions.values()
+                if session.get(key) not in (None, "")
             }
 
-            options = [ALL_FILTER] + sorted(values, key=str.casefold)
-            stint_filter_boxes[label]["values"] = options
-            stint_filter_vars[label].set(ALL_FILTER)
+            for session in sessions.values():
+                print(f"  {key}: {session.get(key)}")
 
-        filter_stints()
+            options = [ALL_FILTER] + sorted(values, key=str.casefold)
+            print(f"  {options}")
+            session_filter_boxes[label]["values"] = options
+            session_filter_vars[label].set(ALL_FILTER)
+
+        filter_sessions()
 
     ttk.Label(controls_panel, text="Select laps", style="Panel.TLabel").pack(anchor="w", pady=(0, 2))
 
@@ -615,8 +629,8 @@ def main():
         def get_selected_laps():
             selected_laps = []
 
-            for stint_name, lap_index in comparison_lap_items:
-                records = stints.get(stint_name, {}).get("laps", [])
+            for session_name, lap_index in comparison_lap_items:
+                records = sessions.get(session_name, {}).get("laps", [])
                 if lap_index < len(records):
                     selected_laps.append(records[lap_index])
 
@@ -844,7 +858,7 @@ def main():
     lap_listbox.bind("<Button-1>", on_lap_click)
 
     add_plot_row()
-    populate_stint_filters()
+    populate_session_filters()
     root.mainloop()
 
 
